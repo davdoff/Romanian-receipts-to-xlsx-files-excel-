@@ -18,6 +18,8 @@ It handles two types of Romanian fiscal documents:
 - **Receipts** (bonuri fiscale) — extracts receipt number, date, vendor, client, VAT breakdown, totals
 - **Invoices** (facturi) — extracts invoice number, date, vendor, client, contract number, delivery period, total due
 
+A third, separate module (`registru.py`) handles a different document type — the handwritten **Registru de casă** (cash book) ledger — see [Registru de Casă](#registru-de-casă-cash-book) below.
+
 ---
 
 ## Requirements
@@ -72,6 +74,8 @@ echo $GOOGLE_VISION_API_KEY
 ```
 Both should print your key (not blank).
 
+> `registru.py` (see below) only needs `ANTHROPIC_API_KEY` — it doesn't use Google Vision.
+
 ---
 
 ## Folder Structure
@@ -79,6 +83,7 @@ Both should print your key (not blank).
 ```
 Receipt parser/
 ├── Main.py
+├── registru.py            ← Registru de casă (cash book) module
 ├── requirements.txt
 ├── output files/          ← Excel outputs land here automatically
 ├── tests/
@@ -161,6 +166,29 @@ The model is set in `_call_api()`:
 model="claude-haiku-4-5-20251001"
 ```
 You can swap this for any model ID from Anthropic (e.g. `claude-sonnet-4-5` for higher accuracy at higher cost). If you want to use a completely different AI provider, replace the `_call_api()` function — the inputs are `ocr_text` (a string) and `system_prompt` (a string), and it must return a Python dict parsed from JSON.
+
+---
+
+## Registru de Casă (Cash Book)
+
+`registru.py` is a separate module for a different document type: the handwritten **Registru de casă** ledger (cod 14-4-7A) — the daily cash book with columns *Nr. crt. / Nr. act casă / Nr. anexă / Explicații / Încasări / Plăți*.
+
+Unlike `Main.py`, it's a **single-stage pipeline**: each page image is sent directly to **Claude Sonnet's vision input** (`model="claude-sonnet-5"`) — there's no Google Vision OCR step, so it only needs `ANTHROPIC_API_KEY`. Going straight to Sonnet works better here because the source is messy handwriting, and a separate OCR pass on cursive digits tends to introduce errors a vision-capable model reading the image directly can avoid.
+
+**Run it:**
+```bash
+python registru.py --input tests/inputs/registru.pdf --output registru.xlsx
+```
+Same `--input` (folder of images or a single PDF), `--output`, and `--skip-errors` flags as `Main.py`. Output lands in `output files/` the same way.
+
+**Output — two sheets:**
+- **"Registru"** — every extracted line across all pages, in the exact column order printed on the sheet, plus source file/page, the page's date and cont casă, and three review columns:
+  - **Încredere** (confidence: Ridicată / Medie / Scăzută) — the model's own read on how legible that row was
+  - **De verificat manual** (DA/NU) — set to DA whenever confidence isn't high, or a number looks internally inconsistent
+  - **Observații** — a short note on what's uncertain (e.g. "digit could be 8 or 3")
+
+  Rows needing manual review are highlighted red (low confidence) or yellow (medium confidence) so they're easy to scan for.
+- **"Rezumat pagini"** — one row per page with the header fields (unitatea, casier, cont casă, sold precedent, etc.), plus the totals printed on the page compared against the sum of that page's extracted rows. Any page where the two don't match is highlighted — a page-level flag that something on that page needs a manual look, on top of the row-level flags.
 
 ---
 
